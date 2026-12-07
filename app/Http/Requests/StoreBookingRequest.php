@@ -2,10 +2,11 @@
 
 namespace App\Http\Requests;
 
-use App\Models\Booking;
 use App\Models\Facility;
+use App\Services\Booking\BookingValidationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
 
 class StoreBookingRequest extends FormRequest
@@ -40,26 +41,19 @@ class StoreBookingRequest extends FormRequest
                     return;
                 }
 
-                $facility = $this->facility();
-                $start = CarbonImmutable::parse($this->input('starts_at'));
-                $end = CarbonImmutable::parse($this->input('ends_at'));
-
-                if (! $facility->isOpenBetween($start, $end)) {
-                    $validator->errors()->add('starts_at', 'The facility is closed at that time.');
-
-                    return;
-                }
-
-                if ((int) $this->input('attendees') > $facility->capacity) {
-                    $validator->errors()->add('attendees', "The facility only fits {$facility->capacity} people.");
-
-                    return;
-                }
-
-                $taken = Booking::overlapping($facility->id, $start->toDateTimeString(), $end->toDateTimeString())->exists();
-
-                if ($taken) {
-                    $validator->errors()->add('starts_at', 'That time slot is already booked.');
+                try {
+                    (new BookingValidationService)->validate(
+                        $this->facility(),
+                        CarbonImmutable::parse($this->input('starts_at')),
+                        CarbonImmutable::parse($this->input('ends_at')),
+                        (int) $this->input('attendees'),
+                    );
+                } catch (ValidationException $e) {
+                    foreach ($e->errors() as $key => $messages) {
+                        foreach ($messages as $message) {
+                            $validator->errors()->add($key, $message);
+                        }
+                    }
                 }
             },
         ];

@@ -5,7 +5,10 @@ namespace App\Console\Commands;
 use App\Models\Booking;
 use App\Models\Facility;
 use App\Models\User;
+use App\Services\Booking\BookingValidationService;
+use Carbon\CarbonImmutable;
 use Illuminate\Console\Attributes\Description;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
@@ -35,6 +38,17 @@ class ImportBookings extends Command
             if (! $facility || ! $user) {
                 $this->warn("Skipped: unknown facility or user ({$data['facility']}, {$data['email']})");
 
+                continue;
+            }
+
+            try {
+                (new BookingValidationService)->validate(
+                    $facility,
+                    CarbonImmutable::parse($data['starts_at']),
+                    CarbonImmutable::parse($data['ends_at']),
+                    (int) $data['attendees'],
+                );
+            } catch (ValidationException) {
                 continue;
             }
 

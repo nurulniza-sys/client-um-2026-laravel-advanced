@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Mail;
 
 class BookingObserver
 {
-    public function creating(Booking $booking): void
+    public function created(Booking $booking): void
     {
         Mail::to($booking->user)->send(new BookingReceived($booking));
     }
