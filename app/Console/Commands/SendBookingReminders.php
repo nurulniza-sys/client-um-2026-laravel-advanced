@@ -17,11 +17,13 @@ class SendBookingReminders extends Command
     {
         $bookings = Booking::with(['user', 'facility'])
             ->where('status', 'approved')
+            ->whereNull('reminder_sent_at')
             ->whereBetween('starts_at', [now(), now()->addDay()])
             ->get();
 
         foreach ($bookings as $booking) {
-            Mail::to($booking->user)->send(new BookingReminder($booking));
+            Mail::to($booking->user)->queue(new BookingReminder($booking));
+            $booking->update(['reminder_sent_at' => now()]);
         }
 
         $this->info("Sent {$bookings->count()} reminders.");
