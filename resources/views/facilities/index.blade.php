@@ -40,8 +40,11 @@
                 </th>
                 @foreach ($days as $day)
                     @php
-                        $dayBookings = $facility->bookings()->active()->whereDate('starts_at', $day)->orderBy('starts_at')->get();
-                        $bookedHours = $facility->bookings()->active()->whereDate('starts_at', $day)->get()
+                        $dayBookings = $facility->bookings
+                            ->filter(fn ($booking) => $booking->starts_at->isSameDay($day))
+                            ->sortBy('starts_at')
+                            ->values();
+                        $bookedHours = $dayBookings
                             ->sum(fn ($b) => $b->starts_at->diffInMinutes($b->ends_at) / 60);
                     @endphp
                     <td @class(['today' => $day->isToday()])>

@@ -10,7 +10,9 @@ class UseUserTenant
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $request->user()?->tenant?->makeCurrent();
+        $user = $request->user();
+        $user?->loadMissing('tenant');
+        $user?->tenant?->makeCurrent();
 
         return $next($request);
     }

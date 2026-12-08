@@ -10,6 +10,8 @@ class BookingObserver
 {
     public function created(Booking $booking): void
     {
+        $booking->loadMissing(['user', 'facility']);
+
         Mail::to($booking->user)->send(new BookingReceived($booking));
     }
 }

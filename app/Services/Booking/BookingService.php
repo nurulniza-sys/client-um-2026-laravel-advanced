@@ -32,6 +32,9 @@ class BookingService
             'status' => 'pending',
         ]);
 
+        $booking->setRelation('facility', $facility);
+        $booking->setRelation('user', $request->user());
+
         $this->calendar->push($booking);
 
         return $booking;

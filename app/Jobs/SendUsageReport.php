@@ -32,7 +32,7 @@ class SendUsageReport implements ShouldQueue
             ->pluck('bookings_count', 'name')
             ->all();
 
-        foreach ($this->tenant->admins as $admin) {
+        foreach ($this->tenant->admins()->get() as $admin) {
             Mail::to($admin)->send(new UsageReport($this->tenant, $date, $bookings, $cancelled, $busiest));
         }
     }
