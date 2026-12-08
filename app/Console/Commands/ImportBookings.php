@@ -2,21 +2,19 @@
 
 namespace App\Console\Commands;
 
-use App\Models\Booking;
+use App\Actions\CreateBooking;
 use App\Models\Facility;
 use App\Models\User;
-use App\Services\Booking\BookingValidationService;
-use Carbon\CarbonImmutable;
 use Illuminate\Console\Attributes\Description;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Validation\ValidationException;
 
 #[Signature('bookings:import {file : CSV with facility,email,starts_at,ends_at,purpose,attendees}')]
 #[Description('Import bookings from a CSV export of the old booking spreadsheet')]
 class ImportBookings extends Command
 {
-    public function handle(): int
+    public function handle(CreateBooking $createBooking): int
     {
         $handle = fopen($this->argument('file'), 'r');
 
@@ -42,26 +40,12 @@ class ImportBookings extends Command
             }
 
             try {
-                (new BookingValidationService)->validate(
-                    $facility,
-                    CarbonImmutable::parse($data['starts_at']),
-                    CarbonImmutable::parse($data['ends_at']),
-                    (int) $data['attendees'],
-                );
-            } catch (ValidationException) {
+                $createBooking->handle($user, $facility, $data, 'approved');
+            } catch (ValidationException $e) {
+                $this->warn("Skipped {$data['starts_at']} at {$facility->name}: ".$e->validator->errors()->first());
+
                 continue;
             }
-
-            Booking::create([
-                'tenant_id' => $facility->tenant_id,
-                'facility_id' => $facility->id,
-                'user_id' => $user->id,
-                'starts_at' => $data['starts_at'],
-                'ends_at' => $data['ends_at'],
-                'purpose' => $data['purpose'],
-                'attendees' => (int) $data['attendees'],
-                'status' => 'approved',
-            ]);
 
             $imported++;
         }

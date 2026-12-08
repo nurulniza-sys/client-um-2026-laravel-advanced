@@ -22,31 +22,23 @@ class FacilityController extends Controller
 
         $facilities = Facility::where('tenant_id', $faculty->id())
             ->where('building_id', $building?->id)
-            ->with('building')
             ->orderBy('name')
             ->get();
 
-        $bookingsByFacility = Booking::query()
+        $bookings = Booking::with(['user:id,name', 'approver:id,name'])
             ->whereIn('facility_id', $facilities->modelKeys())
             ->active()
             ->where('starts_at', '>=', $week)
-            ->where('starts_at', '<', $week->addWeek())
-            ->with(['user', 'approver'])
+            ->where('starts_at', '<', $week->addDays(5))
             ->orderBy('starts_at')
             ->get()
-            ->groupBy('facility_id');
+            ->groupBy(fn (Booking $booking) => $booking->facility_id.'|'.$booking->starts_at->toDateString());
 
-        foreach ($facilities as $facility) {
-            $facility->setRelation('bookings', $bookingsByFacility->get($facility->id, collect()));
-        }
-
-        return view('facilities.index', compact('week', 'days', 'buildings', 'building', 'facilities'));
+        return view('facilities.index', compact('week', 'days', 'buildings', 'building', 'facilities', 'bookings'));
     }
 
     public function show(Request $request, Facility $facility): View
     {
-        $facility->loadMissing('building');
-
         $week = CarbonImmutable::parse($request->query('week', 'today'))->startOfWeek();
 
         $bookings = $facility->bookings()

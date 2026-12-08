@@ -2,14 +2,11 @@
 
 namespace App\Providers;
 
-use App\Models\Booking;
 use App\Models\User;
-use App\Observers\BookingObserver;
 use App\Support\CurrentFaculty;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
-use Illuminate\Database\Eloquent\Model;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -20,9 +17,6 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        Model::preventLazyLoading();
-        Booking::observe(BookingObserver::class);
-
         Gate::define('admin', fn (User $user) => $user->isAdmin());
 
         View::share('faculty', $this->app->make(CurrentFaculty::class));
