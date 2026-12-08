@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasUuid;
 use Carbon\CarbonImmutable;
 use Database\Factories\BookingFactory;
@@ -9,6 +10,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * @property int $id
@@ -29,7 +31,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Booking extends Model
 {
     /** @use HasFactory<BookingFactory> */
-    use HasFactory, HasUuid;
+    use BelongsToTenant, HasFactory, HasUuid;
 
     public const ACTIVE = ['pending', 'approved'];
 
@@ -68,6 +70,12 @@ class Booking extends Model
     public function approver(): BelongsTo
     {
         return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    /** @return HasMany<BookingTransition, $this> */
+    public function transitions(): HasMany
+    {
+        return $this->hasMany(BookingTransition::class)->orderBy('id');
     }
 
     /**

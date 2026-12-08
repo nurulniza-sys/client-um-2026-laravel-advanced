@@ -10,9 +10,8 @@ class UseUserTenant
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $user = $request->user();
-        $user?->loadMissing('tenant');
-        $user?->tenant?->makeCurrent();
+        // Token requests on routes without auth:sanctum still identify their user.
+        ($request->user() ?? $request->user('sanctum'))?->tenant?->makeCurrent();
 
         return $next($request);
     }
