@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property int $id
@@ -35,9 +37,23 @@ class Booking extends Model
 
     public const ACTIVE = ['pending', 'approved'];
 
+    protected static function booted(): void
+    {
+        // After the commit: a dashboard opened before it would put the old numbers back in the cache.
+        $forget = fn (Booking $booking) => DB::afterCommit(fn () => Cache::forget(static::dashboardCacheKey($booking->tenant_id)));
+
+        static::saved($forget);
+        static::deleted($forget);
+    }
+
+    public static function dashboardCacheKey(int $tenantId): string
+    {
+        return "dashboard:{$tenantId}:".now()->startOfWeek()->toDateString();
+    }
+
     protected $fillable = [
         'tenant_id', 'facility_id', 'user_id', 'starts_at', 'ends_at',
-        'purpose', 'attendees', 'status', 'approved_by', 'reminder_sent_at',
+        'purpose', 'attendees', 'status', 'approved_by',
     ];
 
     protected function casts(): array
@@ -45,7 +61,6 @@ class Booking extends Model
         return [
             'starts_at' => 'immutable_datetime',
             'ends_at' => 'immutable_datetime',
-            'reminder_sent_at' => 'immutable_datetime',
         ];
     }
 
