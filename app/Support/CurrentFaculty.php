@@ -10,11 +10,12 @@ use Illuminate\Support\Facades\Auth;
  */
 class CurrentFaculty
 {
-    protected ?Tenant $tenant = null;
-
     public function get(): ?Tenant
     {
-        return $this->tenant ??= Auth::user()?->tenant;
+        $user = Auth::user();
+        $user?->loadMissing('tenant');
+
+        return $user?->tenant;
     }
 
     public function id(): ?int

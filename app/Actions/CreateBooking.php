@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Data\BookingData;
+use App\Events\BookingCreated;
 use App\Jobs\PushBookingToCalendar;
 use App\Mail\BookingReceived;
 use App\Models\Booking;
@@ -51,6 +52,7 @@ class CreateBooking
 
         Mail::to($user)->queue(new BookingReceived($booking));
         PushBookingToCalendar::dispatch($booking);
+        BookingCreated::dispatch($booking);
 
         return $booking;
     }

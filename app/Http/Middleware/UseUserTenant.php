@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Tenant;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -10,8 +11,11 @@ class UseUserTenant
 {
     public function handle(Request $request, Closure $next): Response
     {
-        // Token requests on routes without auth:sanctum still identify their user.
-        ($request->user() ?? $request->user('sanctum'))?->tenant?->makeCurrent();
+        Tenant::forgetCurrent();
+
+        $user = $request->user() ?? $request->user('sanctum');
+        $user?->loadMissing('tenant');
+        $user?->tenant?->makeCurrent();
 
         return $next($request);
     }
