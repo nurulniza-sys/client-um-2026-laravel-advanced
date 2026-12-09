@@ -10,12 +10,10 @@ use Illuminate\Support\Facades\Auth;
  */
 class CurrentFaculty
 {
+    // No memo: this object outlives a request under Octane, the tenant must not.
     public function get(): ?Tenant
     {
-        $user = Auth::user();
-        $user?->loadMissing('tenant');
-
-        return $user?->tenant;
+        return Tenant::current() ?? Auth::user()?->tenant;
     }
 
     public function id(): ?int

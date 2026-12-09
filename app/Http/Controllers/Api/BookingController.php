@@ -48,12 +48,10 @@ class BookingController extends Controller
 
         $booking = $createBooking->handle($request->user(), $facility, BookingData::from($data));
 
-        return (new BookingResource($booking->load('facility')))
-            ->response()
-            ->setStatusCode(201);
+        return response()->json($booking->load('facility'), 201);
     }
 
-    public function cancel(Request $request, Booking $booking, ChangeBookingStatus $changeStatus): BookingResource
+    public function cancel(Request $request, Booking $booking, ChangeBookingStatus $changeStatus): JsonResponse
     {
         abort_unless($booking->user_id === $request->user()->id, 403);
 
@@ -61,6 +59,6 @@ class BookingController extends Controller
             $changeStatus->handle($booking, BookingStatus::Cancelled, $request->user());
         }
 
-        return new BookingResource($booking->refresh()->load('facility'));
+        return response()->json($booking->refresh());
     }
 }

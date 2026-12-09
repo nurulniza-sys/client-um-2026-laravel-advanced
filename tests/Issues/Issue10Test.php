@@ -1,106 +1,54 @@
 <?php
 
-use App\Models\Booking;
-use App\Models\Facility;
 use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
-use Tests\Support\RecordingBroadcaster;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 
-// The race test runs requests in separate processes, so test data has to be committed.
-uses(DatabaseTruncation::class);
+uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    $this->travelTo('2026-03-09 08:00');
-    fakeCalendar();
+    $this->travelTo('2026-03-10 06:00');
+    config(['queue.default' => 'database']);
 });
 
-afterEach(fn () => emptyTables());
-
-/**
- * @return array<string, string>
- */
-function tuesdayTenToEleven(Facility $facility): array
-{
-    return ['facility' => $facility->uuid, 'starts_at' => '2026-03-10 10:00', 'ends_at' => '2026-03-10 11:00'];
-}
-
-function bookedSlot(object $faculty): Booking
-{
-    return Booking::factory()->at('2026-03-10 10:00', '2026-03-10 11:00')->create([
-        'facility_id' => $faculty->room->id, 'user_id' => $faculty->staff->id,
-    ]);
-}
-
-/**
- * @return Collection<int, Booking>
- */
-function slotHolders(Facility $facility): Collection
-{
-    return Booking::where('facility_id', $facility->id)
-        ->where('starts_at', '2026-03-10 10:00:00')
-        ->active()
-        ->get();
-}
-
-it('lets a user join the waitlist for a taken slot', function () {
+it('sends every admin the report exactly once when the mail server fails for a moment', function () {
     $f = faculty();
-    bookedSlot($f);
+    $second = User::factory()->admin()->create(['tenant_id' => $f->tenant->id]);
+    $third = User::factory()->admin()->create(['tenant_id' => $f->tenant->id]);
+    $delivered = unreliableMailServer([$second->email => 1]);
 
-    $this->actingAs($f->student)
-        ->post('/waitlist', tuesdayTenToEleven($f->room))
-        ->assertSessionHasNoErrors()
-        ->assertRedirect();
+    $this->artisan('reports:usage')->assertSuccessful();
+    workQueues();
 
-    $this->assertDatabaseHas('waitlist_entries', ['user_id' => $f->student->id, 'facility_id' => $f->room->id]);
+    $to = collect($delivered)->pluck('to');
+
+    foreach ([$f->admin, $second, $third] as $admin) {
+        expect($to->filter(fn ($email) => $email === $admin->email))->toHaveCount(1);
+    }
 });
 
-it('gives a cancelled slot to the first in line and tells them by email and in realtime', function () {
+it('still sends the other reports when one address never works', function () {
     $f = faculty();
-    $booking = bookedSlot($f);
-    $first = User::factory()->create(['tenant_id' => $f->tenant->id]);
+    $second = User::factory()->admin()->create(['tenant_id' => $f->tenant->id]);
+    $delivered = unreliableMailServer([$f->admin->email => 1000]);
 
-    $this->actingAs($first)->post('/waitlist', tuesdayTenToEleven($f->room))->assertSessionHasNoErrors();
-    $this->actingAs($f->student)->post('/waitlist', tuesdayTenToEleven($f->room))->assertSessionHasNoErrors();
+    $this->artisan('reports:usage')->assertSuccessful();
+    workQueues();
 
-    Mail::fake();
-    RecordingBroadcaster::$broadcasts = [];
-
-    $this->actingAs($f->staff)->post("/bookings/{$booking->uuid}/cancel")->assertRedirect();
-
-    expect(slotHolders($f->room)->pluck('user_id')->all())->toBe([$first->id])
-        ->and(mailTo($first->email))->not->toBeEmpty()
-        ->and(broadcastsOn("private-users.{$first->uuid}"))->not->toBeEmpty();
-
-    $this->assertDatabaseMissing('waitlist_entries', ['user_id' => $first->id]);
-    $this->assertDatabaseHas('waitlist_entries', ['user_id' => $f->student->id]);
+    expect(collect($delivered)->pluck('to')->filter(fn ($email) => $email === $second->email))->toHaveCount(1);
 });
 
-it('keeps waitlists inside their own faculty', function () {
-    $f = faculty();
-    $other = faculty('Faculty of Engineering');
-    bookedSlot($f);
+it('tells operations once, at the end, how many reports were sent and how many failed', function () {
+    $computing = faculty('Faculty of Computing');
+    $engineering = faculty('Faculty of Engineering');
+    User::factory()->admin()->create(['tenant_id' => $engineering->tenant->id]);
+    $delivered = unreliableMailServer([$computing->admin->email => 1000]);
 
-    $this->actingAs($f->student)->post('/waitlist', tuesdayTenToEleven($f->room))->assertSessionHasNoErrors()->assertRedirect();
-    $this->actingAs($other->staff)->post('/waitlist', tuesdayTenToEleven($f->room))->assertNotFound();
+    $this->artisan('reports:usage')->assertSuccessful();
+    workQueues();
 
-    expect(DB::table('waitlist_entries')->count())->toBe(1);
-});
+    $summaries = collect($delivered)->where('to', config('services.operations.email'))->values();
 
-it('never gives the slot out twice when cancellations race', function () {
-    $f = faculty();
-    $booking = bookedSlot($f);
-    $first = User::factory()->create(['tenant_id' => $f->tenant->id]);
-
-    $this->actingAs($first)->post('/waitlist', tuesdayTenToEleven($f->room));
-    $this->actingAs($f->student)->post('/waitlist', tuesdayTenToEleven($f->room));
-
-    $cancel = fn () => $this->actingAs($f->staff)->post("/bookings/{$booking->uuid}/cancel")->status();
-
-    concurrently($cancel, $cancel);
-
-    expect(slotHolders($f->room)->pluck('user_id')->all())->toBe([$first->id]);
-    $this->assertDatabaseHas('waitlist_entries', ['user_id' => $f->student->id]);
+    expect($summaries)->toHaveCount(1)
+        ->and(strip_tags($summaries[0]['body']))->toContain('2 sent')->toContain('1 failed')
+        ->and(collect($delivered)->last()['to'])->toBe(config('services.operations.email'));
 });

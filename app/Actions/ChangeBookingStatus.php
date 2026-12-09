@@ -3,7 +3,6 @@
 namespace App\Actions;
 
 use App\Enums\BookingStatus;
-use App\Events\BookingCancelled;
 use App\Events\BookingStatusChanged;
 use App\Models\Booking;
 use App\Models\User;
@@ -45,11 +44,6 @@ class ChangeBookingStatus
             ]);
 
             BookingStatusChanged::dispatch($booking, $next, $reason);
-
-            if ($next === BookingStatus::Cancelled) {
-                $booking->load('facility');
-                BookingCancelled::dispatch($booking);
-            }
         });
     }
 }

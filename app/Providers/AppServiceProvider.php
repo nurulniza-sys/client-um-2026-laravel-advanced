@@ -31,16 +31,6 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        RateLimiter::for('api', function (Request $request) {
-            return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
-        });
-
-        DB::listen(function ($query) {
-
-            Log::info('query', ['ms' => $query->time, 'sql' => $query->sql]);
-
-        });
-
         Gate::define('admin', fn (User $user) => $user->isAdmin());
 
         View::share('faculty', $this->app->make(CurrentFaculty::class));

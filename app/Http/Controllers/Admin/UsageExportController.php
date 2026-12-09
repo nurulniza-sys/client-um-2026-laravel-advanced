@@ -12,6 +12,7 @@ class UsageExportController extends Controller
     public function __invoke(Request $request): StreamedResponse
     {
         $bookings = Booking::where('tenant_id', $request->user()->tenant_id)
+            // withCount() lets the database count; loading every booking only to count it fills the memory.
             ->with([
                 'facility' => fn ($query) => $query->withCount('bookings'),
                 'facility.building',
@@ -19,8 +20,11 @@ class UsageExportController extends Controller
                 'approver',
             ])
             ->orderBy('starts_at')
+            // Many bookings start at the same time. A unique last column keeps the order fixed between
+            // chunks, so no row is skipped or repeated.
             ->orderBy('id');
 
+        // Written row by row to the browser; the whole file is never held in memory.
         return response()->streamDownload(function () use ($bookings) {
             $out = fopen('php://output', 'w');
 

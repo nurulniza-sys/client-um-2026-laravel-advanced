@@ -1,67 +1,76 @@
 <?php
 
-use Illuminate\Process\ProcessResult;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Process;
+use App\Models\Booking;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\Mailable;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 
-// Runs the `nightly` group in a fresh process: on a fixed date, with no network,
-// against its own database and a clean storage folder, like a new CI machine.
+uses(RefreshDatabase::class);
 
-/**
- * @param  array<int, string>  $arguments
- */
-function runNightly(string $today, array $arguments = []): ProcessResult
+beforeEach(function () {
+    $this->travelTo('2026-03-09 08:00');
+    config(['queue.default' => 'database']);
+});
+
+function workTheQueue(): void
 {
-    $storage = sys_get_temp_dir().'/tempah-ci-'.bin2hex(random_bytes(4));
-    foreach (['app/private', 'app/public', 'framework/cache/data', 'framework/sessions', 'framework/testing', 'framework/views', 'logs'] as $dir) {
-        mkdir("{$storage}/{$dir}", 0777, true);
-    }
-
-    $database = 'tempah_test_nightly'.(getenv('TEST_TOKEN') ? '_'.getenv('TEST_TOKEN') : '');
-    if (DB::select('select 1 from pg_database where datname = ?', [$database]) === []) {
-        DB::statement("CREATE DATABASE \"{$database}\"");
-    }
-
-    return Process::path(base_path())
-        ->timeout(300)
-        ->env([
-            'TEST_TODAY' => $today,
-            'CALENDAR_URL' => 'http://127.0.0.1:9',
-            'LARAVEL_STORAGE_PATH' => $storage,
-            'DB_DATABASE' => $database,
-            'XDEBUG_MODE' => 'off',
-            'TEST_TOKEN' => false,
-            'LARAVEL_PARALLEL_TESTING' => false,
-            'PARATEST' => false,
-        ])
-        ->run([PHP_BINARY, 'vendor/bin/pest', '--group=nightly', '--no-coverage', ...$arguments]);
+    test()->artisan('queue:work', ['--stop-when-empty' => true, '--tries' => 3]);
 }
 
-it('passes the nightly suite on a Friday with no network', function () {
-    $run = runNightly('2026-03-13');
+it('confirms a booking without sending mail or calling the calendar during the request', function () {
+    $f = faculty();
+    Mail::fake();
+    fakeCalendar();
 
-    expect($run->exitCode())->toBe(0, $run->output().$run->errorOutput());
+    $this->actingAs($f->staff)
+        ->post('/bookings', bookingPayload($f->room))
+        ->assertSessionHasNoErrors()
+        ->assertRedirect();
+
+    expect(Mail::sent(fn (Mailable $mail) => true))->toBeEmpty();
+    Http::assertNothingSent();
+
+    workTheQueue();
+
+    expect(mailTo($f->staff->email))->toHaveCount(1);
+    Http::assertSentCount(1);
 });
 
-it('passes the nightly suite on a Sunday with no network', function () {
-    $run = runNightly('2026-03-15');
+it('keeps the booking and retries the calendar when the calendar is down', function () {
+    $f = faculty();
+    Mail::fake();
+    Http::fake(['*/events' => Http::sequence()
+        ->push(['message' => 'Service unavailable'], 503)
+        ->push(['id' => 'cal-1'], 201)]);
 
-    expect($run->exitCode())->toBe(0, $run->output().$run->errorOutput());
+    $this->actingAs($f->staff)
+        ->post('/bookings', bookingPayload($f->room))
+        ->assertSessionHasNoErrors()
+        ->assertRedirect();
+
+    expect(Booking::count())->toBe(1);
+
+    workTheQueue();
+    $this->travel(1)->hour();
+    workTheQueue();
+
+    Http::assertSentCount(2);
+    expect(Booking::sole()->status)->toBe('pending');
 });
 
-it('passes every nightly test on its own, in any order', function () {
-    $list = tempnam(sys_get_temp_dir(), 'tests').'.xml';
-    runNightly('2026-03-11', ['--list-tests-xml='.$list]);
-    $tests = collect(simplexml_load_file($list)->xpath('//*[local-name()="testMethod"]'))
-        ->map(fn (SimpleXMLElement $test) => str_replace('_', '.', substr((string) $test['name'], strlen('__pest_evaluable_'))))
-        ->filter()
-        ->values();
+it('sends each reminder once when the reminder command runs twice', function () {
+    $f = faculty();
+    Booking::factory()->at('2026-03-09 14:00', '2026-03-09 15:00')->create(['facility_id' => $f->room->id, 'user_id' => $f->staff->id]);
+    Booking::factory()->at('2026-03-09 19:00', '2026-03-09 20:00')->create(['facility_id' => $f->hall->id, 'user_id' => $f->student->id]);
+    Mail::fake();
 
-    expect($tests)->not->toBeEmpty();
+    $this->artisan('bookings:send-reminders')->assertSuccessful();
+    workTheQueue();
+    $this->travel(1)->hour();
+    $this->artisan('bookings:send-reminders')->assertSuccessful();
+    workTheQueue();
 
-    foreach ($tests as $test) {
-        $run = runNightly('2026-03-11', ['--filter='.$test.'$']);
-
-        expect($run->exitCode())->toBe(0, "{$test} fails on its own:\n".$run->output());
-    }
+    expect(mailTo($f->staff->email))->toHaveCount(1)
+        ->and(mailTo($f->student->email))->toHaveCount(1);
 });
