@@ -2,46 +2,45 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\IdempotencyKey;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\Response;
 
+/**
+ * Replays the first response for a repeated Idempotency-Key (per user, for 24 hours).
+ */
 class EnsureIdempotency
 {
     public function handle(Request $request, Closure $next): Response
     {
         $key = $request->header('Idempotency-Key');
 
-        if (! is_string($key) || $key === '' || ! $request->user()) {
+        if (! $key || ! $request->isMethod('POST')) {
             return $next($request);
         }
 
-        $cached = IdempotencyKey::query()
-            ->where('user_id', $request->user()->id)
-            ->where('key', $key)
-            ->first();
+        $cacheKey = 'idempotency:'.$request->user()?->getAuthIdentifier().':'.sha1($key);
 
-        if ($cached) {
-            return response()->json($cached->response_body, $cached->response_status);
-        }
-
-        /** @var Response $response */
-        $response = $next($request);
-
-        if ($response->isSuccessful() || $response->isClientError()) {
-            $body = json_decode($response->getContent(), true);
-
-            if (is_array($body)) {
-                IdempotencyKey::create([
-                    'user_id' => $request->user()->id,
-                    'key' => $key,
-                    'response_status' => $response->getStatusCode(),
-                    'response_body' => $body,
+        return Cache::lock($cacheKey.':lock', 10)->block(5, function () use ($cacheKey, $request, $next) {
+            if ($cached = Cache::get($cacheKey)) {
+                return response($cached['body'], $cached['status'], [
+                    'Content-Type' => $cached['type'],
+                    'Idempotent-Replayed' => 'true',
                 ]);
             }
-        }
 
-        return $response;
+            $response = $next($request);
+
+            if ($response->getStatusCode() < 500) {
+                Cache::put($cacheKey, [
+                    'status' => $response->getStatusCode(),
+                    'type' => $response->headers->get('Content-Type'),
+                    'body' => $response->getContent(),
+                ], now()->addDay());
+            }
+
+            return $response;
+        });
     }
 }

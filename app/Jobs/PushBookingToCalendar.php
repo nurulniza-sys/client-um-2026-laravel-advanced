@@ -11,20 +11,19 @@ class PushBookingToCalendar implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 3;
+    public int $tries = 5;
 
-    public function __construct(public Booking $booking) {}
+    /** @var array<int, int> seconds to wait before each retry */
+    public array $backoff = [10, 60, 300, 900];
+
+    public function __construct(public Booking $booking)
+    {
+        // A worker could pick the job up before the booking is committed, and not find it.
+        $this->afterCommit();
+    }
 
     public function handle(Calendar $calendar): void
     {
-        $this->booking->loadMissing('facility');
-
         $calendar->push($this->booking);
-    }
-
-    /** @return array<int, int> */
-    public function backoff(): array
-    {
-        return [3600];
     }
 }

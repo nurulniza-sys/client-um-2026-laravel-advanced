@@ -18,20 +18,14 @@ class BookingController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
-        $bookings = Booking::query()
-            ->with('facility')
-            ->where('user_id', $request->user()->id)
-            ->latest('starts_at')
-            ->paginate(25);
-
-        return BookingResource::collection($bookings);
+        return BookingResource::collection(
+            $request->user()->bookings()->with(['user', 'facility'])->latest('starts_at')->paginate(25)
+        );
     }
 
-    public function show(Request $request, Booking $booking): BookingResource
+    public function show(Booking $booking): BookingResource
     {
-        abort_unless($booking->user_id === $request->user()->id, 404);
-
-        return new BookingResource($booking->load('facility'));
+        return new BookingResource($booking->load(['user', 'facility']));
     }
 
     public function store(Request $request, CreateBooking $createBooking): JsonResponse
@@ -48,7 +42,7 @@ class BookingController extends Controller
 
         $booking = $createBooking->handle($request->user(), $facility, BookingData::from($data));
 
-        return response()->json($booking->load('facility'), 201);
+        return (new BookingResource($booking->load(['user', 'facility'])))->response()->setStatusCode(201);
     }
 
     public function cancel(Request $request, Booking $booking, ChangeBookingStatus $changeStatus): JsonResponse
@@ -59,6 +53,6 @@ class BookingController extends Controller
             $changeStatus->handle($booking, BookingStatus::Cancelled, $request->user());
         }
 
-        return response()->json($booking->refresh());
+        return (new BookingResource($booking->refresh()->load(['user', 'facility'])))->response();
     }
 }

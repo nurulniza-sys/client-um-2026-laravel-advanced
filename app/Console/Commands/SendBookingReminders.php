@@ -21,12 +21,18 @@ class SendBookingReminders extends Command
             ->whereBetween('starts_at', [now(), now()->addDay()])
             ->get();
 
+        $sent = 0;
         foreach ($bookings as $booking) {
-            Mail::to($booking->user)->queue(new BookingReminder($booking));
-            $booking->update(['reminder_sent_at' => now()]);
+            // Claim the reminder first, so a second run (or a second server) skips it.
+            $claimed = Booking::whereKey($booking->id)->whereNull('reminder_sent_at')->update(['reminder_sent_at' => now()]);
+
+            if ($claimed === 1) {
+                Mail::to($booking->user)->queue(new BookingReminder($booking));
+                $sent++;
+            }
         }
 
-        $this->info("Sent {$bookings->count()} reminders.");
+        $this->info("Queued {$sent} reminders.");
 
         return self::SUCCESS;
     }
