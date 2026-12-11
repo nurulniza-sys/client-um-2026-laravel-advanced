@@ -8,9 +8,10 @@ services:
     image: tempah-app
     # Restarts until `composer install` has populated vendor/ on a fresh clone.
     restart: unless-stopped
-    # PHP's built-in server, the same thing `artisan serve` runs. Swap for
-    # `php artisan octane:start --server=frankenphp --host=0.0.0.0 --port=8000` to run under Octane.
-    # The router expects to run from public/.
+    # Do not use `artisan serve` here: its child PHP process drops DB_HOST=postgres and reads
+    # .env (127.0.0.1), which fails inside the container. Run `composer install` on the host first.
+    # Swap for: php artisan octane:start --server=frankenphp --host=0.0.0.0 --port=8000
+    # Router script uses getcwd() as the public path — must be /app/public (not /app).
     working_dir: /app/public
     command: php -S 0.0.0.0:8000 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php
     ports:
@@ -24,12 +25,16 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       CALENDAR_URL: http://calendar:8089
-      # Mail goes to Mailpit: open http://localhost:8025 to read it.
       MAIL_MAILER: smtp
       MAIL_HOST: mailpit
       MAIL_PORT: 1025
-      # Inside Docker the app reaches Reverb by its service name; the browser still uses localhost.
+      MAIL_USERNAME: null
+      MAIL_PASSWORD: null
+      MAIL_ENCRYPTION: null
+      MAIL_FROM_ADDRESS: null
+      MAIL_FROM_NAME: null
       REVERB_HOST: reverb
+      REVERB_PORT: 8090
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/up"]
       interval: 10s
@@ -89,13 +94,12 @@ services:
       timeout: 3s
       retries: 10
 
-  # WebSockets for live calendars (Lab 13). The browser connects to localhost:8080.
   reverb:
     image: tempah-app
     restart: unless-stopped
-    command: php artisan reverb:start --host=0.0.0.0 --port=8080
+    command: php artisan reverb:start --host=0.0.0.0 --port=8090
     ports:
-      - "${FORWARD_REVERB_PORT:-8080}:8080"
+      - "${FORWARD_REVERB_PORT:-8090}:8090"
     volumes:
       - .:/app
     environment:
@@ -118,7 +122,8 @@ services:
   #     MAIL_HOST: mailpit
   #     MAIL_PORT: 1025
 
-  # Catches every email the app sends. Read them at http://localhost:8025.
+  # Optional. No lab depends on it.
+  # Uncomment, then set MAIL_MAILER=smtp, MAIL_HOST=mailpit, MAIL_PORT=1025.
   mailpit:
     image: axllent/mailpit
     ports:

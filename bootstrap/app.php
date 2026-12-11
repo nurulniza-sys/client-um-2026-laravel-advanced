@@ -16,8 +16,11 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->throttleApi();
+
         $middleware->alias([
             'tenant' => UseUserTenant::class,
+            'idempotency' => \App\Http\Middleware\EnsureIdempotency::class,
         ]);
 
         // Route model binding must already see the tenant scope.
