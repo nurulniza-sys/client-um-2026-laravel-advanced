@@ -7,18 +7,5 @@ Broadcast::channel('App.Models.User.{id}', function ($user, $id) {
     return (string) $user->id === (string) $id;
 });
 
-Broadcast::channel('tenant.{tenantUuid}', function (User $user, string $tenantUuid) {
-    $user->loadMissing('tenant');
-
-    return $user->tenant?->uuid === $tenantUuid;
-});
-
-Broadcast::channel('presence-tenant.{tenantUuid}', function (User $user, string $tenantUuid) {
-    $user->loadMissing('tenant');
-
-    if ($user->tenant?->uuid !== $tenantUuid) {
-        return false;
-    }
-
-    return ['id' => $user->uuid, 'name' => $user->name];
-});
+Broadcast::channel('tenant.{uuid}', fn (User $user, string $uuid) => $user->tenant->uuid === $uuid);
+Broadcast::channel('users.{uuid}', fn (User $user, string $uuid) => $user->uuid === $uuid);

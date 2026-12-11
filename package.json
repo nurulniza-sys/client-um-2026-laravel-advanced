@@ -2,8 +2,12 @@
     "$schema": "https://www.schemastore.org/package.json",
     "private": true,
     "type": "module",
+    "engines": {
+        "node": ">=20"
+    },
     "scripts": {
-        "build": "vite build",
+        "build": "bash scripts/build.sh",
+        "build:docker": "./scripts/frontend-build.sh",
         "dev": "vite"
     },
     "devDependencies": {
